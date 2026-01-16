@@ -1,0 +1,10 @@
+# .dockerignore
+node_modules
+.next
+out
+build
+.git
+.env
+.env.local
+npm-debug.log
+README.md
