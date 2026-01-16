@@ -34,24 +34,46 @@ export default function Dashboard() {
         setStocks(stocksRes.data.slice(0, 4));
       } catch (error) {
         console.error('Failed to fetch data:', error);
+        // If API fails due to auth, redirect to login
+        if (error.response?.status === 401) {
+          router.push('/login');
+        }
       } finally {
         setLoading(false);
       }
     };
     
     fetchData();
-  }, [isAuthenticated, router]);
+  }, [isInitialized, isAuthenticated, router]);
   
-  if (!isInitialized || loading) {
+  // Show loading only when initializing, redirect handled in useEffect
+  if (!isInitialized) {
     return (
       <div className={styles.loading}>
         <div className={styles.spinner}></div>
-        <p>{!isInitialized ? 'Initializing...' : 'Loading dashboard...'}</p>
+        <p>Initializing...</p>
+      </div>
+    );
+  }
+
+  // If not authenticated and initialized, useEffect will redirect
+  if (!isAuthenticated) {
+    return (
+      <div className={styles.loading}>
+        <div className={styles.spinner}></div>
+        <p>Redirecting to login...</p>
       </div>
     );
   }
   
-  if (!isAuthenticated) return null;
+  if (loading) {
+    return (
+      <div className={styles.loading}>
+        <div className={styles.spinner}></div>
+        <p>Loading dashboard...</p>
+      </div>
+    );
+  }
   
   const pendingPredictions = predictions.filter(p => p.status === 'PENDING');
   const recentPredictions = predictions.slice(0, 5);

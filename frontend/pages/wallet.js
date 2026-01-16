@@ -18,9 +18,12 @@ export default function Wallet() {
   // Deposit form state
   const [depositAmount, setDepositAmount] = useState('');
   const [depositLoading, setDepositLoading] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' or 'upi'
+  const [upiId, setUpiId] = useState('');
+  const [showUpiConfirm, setShowUpiConfirm] = useState(false);
   
   // Withdraw form state
-  const [withdrawForm, setWithdrawForm] = useState({ amount: '', method: 'Bank Transfer', details: '' });
+  const [withdrawForm, setWithdrawForm] = useState({ amount: '', method: 'UPI', details: '' });
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
 
@@ -79,17 +82,98 @@ export default function Wallet() {
     setMessage({ type: '', text: '' });
 
     try {
-      const response = await walletAPI.createDeposit(amount);
-      
-      // Redirect to Stripe Checkout
-      if (response.data.url) {
-        window.location.href = response.data.url;
+      if (paymentMethod === 'card') {
+        const response = await walletAPI.createDeposit(amount);
+        // Redirect to Stripe Checkout
+        if (response.data.url) {
+          window.location.href = response.data.url;
+        }
+      } else if (paymentMethod === 'upi') {
+        // Use Razorpay for UPI payments
+        const orderResponse = await walletAPI.createRazorpayOrder(amount);
+        const { orderId, amount: orderAmount, currency, keyId } = orderResponse.data;
+
+        // Load Razorpay checkout
+        const options = {
+          key: keyId,
+          amount: orderAmount,
+          currency: currency,
+          name: 'PredictMarket',
+          description: 'Wallet Deposit',
+          order_id: orderId,
+          handler: async function (response) {
+            // Verify payment on server
+            try {
+              const verifyResponse = await walletAPI.verifyRazorpayPayment({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+                amount: orderAmount,
+              });
+              setMessage({ 
+                type: 'success', 
+                text: `Payment successful! $${verifyResponse.data.amountCredited.toFixed(2)} added to your wallet.`
+              });
+              setDepositAmount('');
+              fetchWallet();
+            } catch (err) {
+              setMessage({ type: 'error', text: 'Payment verification failed. Please contact support.' });
+            }
+          },
+          prefill: {
+            email: user?.email || '',
+            contact: user?.phone || '',
+          },
+          theme: {
+            color: '#6366f1',
+          },
+          modal: {
+            ondismiss: function() {
+              setDepositLoading(false);
+              setMessage({ type: 'info', text: 'Payment cancelled.' });
+            }
+          }
+        };
+
+        const rzp = new window.Razorpay(options);
+        rzp.open();
+        setDepositLoading(false);
       }
     } catch (error) {
       setMessage({ 
         type: 'error', 
         text: error.response?.data?.error || 'Failed to initiate deposit' 
       });
+      setDepositLoading(false);
+    }
+  };
+
+  const handleUpiPaymentConfirm = async () => {
+    const amount = parseFloat(depositAmount);
+    
+    if (!upiId || !upiId.includes('@')) {
+      setMessage({ type: 'error', text: 'Please enter your UPI ID (e.g., yourname@upi)' });
+      return;
+    }
+
+    setDepositLoading(true);
+    
+    try {
+      const response = await walletAPI.createUpiDeposit({ amount, upiId });
+      setMessage({ 
+        type: 'success', 
+        text: 'UPI payment request created! Complete the payment in your UPI app. Your balance will be updated after verification.' 
+      });
+      setShowUpiConfirm(false);
+      setDepositAmount('');
+      setUpiId('');
+      fetchWallet();
+    } catch (error) {
+      setMessage({ 
+        type: 'error', 
+        text: error.response?.data?.error || 'Failed to create UPI payment request' 
+      });
+    } finally {
       setDepositLoading(false);
     }
   };
@@ -137,6 +221,7 @@ export default function Wallet() {
     <>
       <Head>
         <title>Wallet - PredictMarket</title>
+        <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
       </Head>
 
       <div className={styles.container}>
@@ -160,33 +245,108 @@ export default function Wallet() {
 
             {/* Deposit Card */}
             <div className={`${styles.depositCard} card`}>
-              <h3>💳 Deposit Funds</h3>
-              <p className={styles.cardDescription}>Add money to your wallet using your credit/debit card</p>
-              <form onSubmit={handleDeposit}>
-                <div className={styles.formGroup}>
-                  <label>Amount ($)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="1"
-                    max="10000"
-                    className="input"
-                    placeholder="Enter amount (min $1)"
-                    value={depositAmount}
-                    onChange={(e) => setDepositAmount(e.target.value)}
-                    required
-                  />
-                </div>
-                <button 
-                  type="submit" 
-                  className="btn btn-primary" 
-                  style={{ width: '100%' }}
-                  disabled={depositLoading}
+              <h3>💰 Deposit Funds</h3>
+              <p className={styles.cardDescription}>Add money to your wallet</p>
+              
+              {/* Payment Method Tabs */}
+              <div className={styles.paymentTabs}>
+                <button
+                  className={`${styles.paymentTab} ${paymentMethod === 'card' ? styles.activeTab : ''}`}
+                  onClick={() => { setPaymentMethod('card'); setShowUpiConfirm(false); }}
+                  type="button"
                 >
-                  {depositLoading ? 'Redirecting to Payment...' : 'Deposit Now'}
+                  💳 Card
                 </button>
-              </form>
-              <p className={styles.secureNote}>🔒 Secured by Stripe</p>
+                <button
+                  className={`${styles.paymentTab} ${paymentMethod === 'upi' ? styles.activeTab : ''}`}
+                  onClick={() => { setPaymentMethod('upi'); setShowUpiConfirm(false); }}
+                  type="button"
+                >
+                  📱 UPI
+                </button>
+              </div>
+
+              {!showUpiConfirm ? (
+                <form onSubmit={handleDeposit}>
+                  <div className={styles.formGroup}>
+                    <label>Amount ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="1"
+                      max="10000"
+                      className="input"
+                      placeholder="Enter amount (min $1)"
+                      value={depositAmount}
+                      onChange={(e) => setDepositAmount(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button 
+                    type="submit" 
+                    className="btn btn-primary" 
+                    style={{ width: '100%' }}
+                    disabled={depositLoading}
+                  >
+                    {depositLoading ? 'Processing...' : `Pay with ${paymentMethod === 'card' ? 'Card' : 'UPI'}`}
+                  </button>
+                </form>
+              ) : (
+                <div className={styles.upiConfirm}>
+                  <div className={styles.upiDetails}>
+                    <p className={styles.upiAmount}>Amount: <strong>₹{(parseFloat(depositAmount) * 83).toFixed(2)}</strong></p>
+                    <p className={styles.usdAmount}>(≈ ${depositAmount} USD)</p>
+                    
+                    {/* UPI Deep Link Button - Opens GPay/PhonePe/Paytm */}
+                    <a
+                      href={`upi://pay?pa=meet.arihnt@okaxis&pn=PredictMarket&am=${(parseFloat(depositAmount) * 83).toFixed(2)}&cu=INR&tn=Wallet%20Deposit`}
+                      className={`btn btn-primary ${styles.gpayButton}`}
+                      style={{ width: '100%', display: 'block', textAlign: 'center', marginBottom: '1rem' }}
+                    >
+                      📱 Open UPI App to Pay
+                    </a>
+                    
+                    <p className={styles.orDivider}>— or pay manually to —</p>
+                    
+                    <div className={styles.upiIdBox}>
+                      <span className={styles.upiIdLabel}>UPI ID:</span>
+                      <span className={styles.upiIdValue}>meet.arihnt@okaxis</span>
+                    </div>
+                  </div>
+                  
+                  <div className={styles.formGroup} style={{ marginTop: '1.5rem' }}>
+                    <label>Your UPI ID (for verification after payment)</label>
+                    <input
+                      type="text"
+                      className="input"
+                      placeholder="yourname@upi"
+                      value={upiId}
+                      onChange={(e) => setUpiId(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <button 
+                    type="button"
+                    onClick={handleUpiPaymentConfirm}
+                    className="btn btn-primary" 
+                    style={{ width: '100%' }}
+                    disabled={depositLoading}
+                  >
+                    {depositLoading ? 'Verifying...' : 'I have completed the payment'}
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => setShowUpiConfirm(false)}
+                    className="btn btn-secondary" 
+                    style={{ width: '100%', marginTop: '0.5rem' }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+              <p className={styles.secureNote}>
+                {paymentMethod === 'card' ? '🔒 Secured by Stripe' : '🔒 Secure UPI Payment'}
+              </p>
             </div>
 
             {/* Withdraw Card */}
@@ -213,17 +373,28 @@ export default function Wallet() {
                     value={withdrawForm.method}
                     onChange={(e) => setWithdrawForm({ ...withdrawForm, method: e.target.value })}
                   >
+                    <option>UPI</option>
                     <option>Bank Transfer</option>
                     <option>PayPal</option>
                     <option>Crypto (USDT)</option>
                   </select>
                 </div>
                 <div className={styles.formGroup}>
-                  <label>Details (A/C No, Email, etc.)</label>
+                  <label>
+                    {withdrawForm.method === 'UPI' ? 'Your UPI ID' : 
+                     withdrawForm.method === 'PayPal' ? 'PayPal Email' :
+                     withdrawForm.method === 'Crypto (USDT)' ? 'USDT Wallet Address' :
+                     'Bank Account Number'}
+                  </label>
                   <input
                     type="text"
                     className="input"
-                    placeholder="Enter payment details"
+                    placeholder={
+                      withdrawForm.method === 'UPI' ? 'yourname@upi' :
+                      withdrawForm.method === 'PayPal' ? 'email@example.com' :
+                      withdrawForm.method === 'Crypto (USDT)' ? '0x...' :
+                      'Enter account number'
+                    }
                     value={withdrawForm.details}
                     onChange={(e) => setWithdrawForm({ ...withdrawForm, details: e.target.value })}
                     required

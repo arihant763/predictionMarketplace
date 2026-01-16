@@ -1,4 +1,12 @@
 import { create } from 'zustand';
+import Cookies from 'js-cookie';
+
+// Cookie options for security
+const COOKIE_OPTIONS = {
+  expires: 7, // 7 days
+  secure: process.env.NODE_ENV === 'production', // HTTPS only in production
+  sameSite: 'strict',
+};
 
 const useStore = create((set, get) => ({
   // Auth state
@@ -10,8 +18,8 @@ const useStore = create((set, get) => ({
   // Set user and token
   setAuth: (user, token) => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('token', token);
-      localStorage.setItem('user', JSON.stringify(user));
+      Cookies.set('token', token, COOKIE_OPTIONS);
+      Cookies.set('user', JSON.stringify(user), COOKIE_OPTIONS);
     }
     set({ user, token, isAuthenticated: true, isInitialized: true });
   },
@@ -20,7 +28,7 @@ const useStore = create((set, get) => ({
   updateUser: (userData) => {
     const newUser = { ...get().user, ...userData };
     if (typeof window !== 'undefined') {
-      localStorage.setItem('user', JSON.stringify(newUser));
+      Cookies.set('user', JSON.stringify(newUser), COOKIE_OPTIONS);
     }
     set({ user: newUser });
   },
@@ -28,24 +36,26 @@ const useStore = create((set, get) => ({
   // Logout
   logout: () => {
     if (typeof window !== 'undefined') {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
+      Cookies.remove('token');
+      Cookies.remove('user');
     }
     set({ user: null, token: null, isAuthenticated: false, isInitialized: true });
   },
   
-  // Initialize auth from localStorage
+  // Initialize auth from cookies
   initAuth: () => {
     if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('token');
-      const userStr = localStorage.getItem('user');
+      const token = Cookies.get('token');
+      const userStr = Cookies.get('user');
       if (token && userStr) {
         try {
           const user = JSON.parse(userStr);
           set({ user, token, isAuthenticated: true, isInitialized: true });
           return;
         } catch (e) {
-          console.error('Failed to parse user from localStorage');
+          console.error('Failed to parse user from cookies');
+          Cookies.remove('token');
+          Cookies.remove('user');
         }
       }
       set({ isInitialized: true });
@@ -84,3 +94,4 @@ const useStore = create((set, get) => ({
 }));
 
 export default useStore;
+

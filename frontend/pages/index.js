@@ -1,12 +1,23 @@
 import Head from 'next/head';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import { stocksAPI, leaderboardAPI } from '../lib/api';
+import useStore from '../lib/store';
 import styles from '../styles/Home.module.css';
 
 export default function Home() {
+  const router = useRouter();
+  const { isAuthenticated, isInitialized } = useStore();
   const [topStocks, setTopStocks] = useState([]);
   const [topPredictors, setTopPredictors] = useState([]);
+
+  // Redirect authenticated users to dashboard
+  useEffect(() => {
+    if (isInitialized && isAuthenticated) {
+      router.replace('/dashboard');
+    }
+  }, [isInitialized, isAuthenticated, router]);
   
   useEffect(() => {
     const fetchData = async () => {

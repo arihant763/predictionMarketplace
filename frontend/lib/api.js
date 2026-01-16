@@ -1,4 +1,5 @@
 import axios from 'axios';
+import Cookies from 'js-cookie';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
@@ -9,10 +10,10 @@ const api = axios.create({
   },
 });
 
-// Add auth token to requests
+// Add auth token to requests (from cookies)
 api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
-    const token = localStorage.getItem('token');
+    const token = Cookies.get('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -55,6 +56,9 @@ export const walletAPI = {
   get: () => api.get('/wallet'),
   withdraw: (data) => api.post('/wallet/withdraw', data),
   createDeposit: (amount) => api.post('/wallet/deposit', { amount }),
+  createUpiDeposit: (data) => api.post('/wallet/deposit/upi', data),
+  createRazorpayOrder: (amount) => api.post('/wallet/deposit/razorpay', { amount }),
+  verifyRazorpayPayment: (data) => api.post('/wallet/deposit/razorpay/verify', data),
 };
 
 export default api;

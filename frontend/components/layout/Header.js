@@ -11,11 +11,14 @@ export default function Header() {
     logout();
     router.push('/');
   };
+
+  // Logo links to dashboard when authenticated, home when not
+  const logoHref = isAuthenticated ? '/dashboard' : '/';
   
   return (
     <header className={styles.header}>
       <div className={styles.container}>
-        <Link href="/">
+        <Link href={logoHref}>
           <a className={styles.logo}>
             <span className={styles.logoIcon}>📈</span>
             <span className={styles.logoText}>PredictMarket</span>
