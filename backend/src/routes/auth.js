@@ -5,6 +5,7 @@ const axios = require('axios');
 const { v4: uuidv4 } = require('uuid');
 const db = require('../db');
 const { JWT_SECRET, authMiddleware } = require('../middleware/auth');
+const { sendOTPEmail, sendPasswordResetEmail } = require('../services/notificationService');
 
 const router = express.Router();
 
@@ -145,6 +146,80 @@ router.post('/google', async (req, res) => {
   } catch (error) {
     console.error('Google login error:', (error.response && error.response.data) || error.message);
     res.status(500).json({ error: 'Failed to authenticate with Google' });
+  }
+});
+
+// Forgot Password - Request reset code
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+
+    // Check if user exists
+    const user = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+    if (!user) {
+      return res.status(404).json({ error: 'No account found with this email' });
+    }
+
+    // Generate 6-digit code
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiry = new Date();
+    expiry.setMinutes(expiry.getMinutes() + 10); // 10 minute expiry
+
+    // Save to DB
+    db.prepare('UPDATE users SET otp = ?, otp_expiry = ? WHERE email = ?').run(
+      code,
+      expiry.toISOString(),
+      email
+    );
+
+    // Send email
+    await sendPasswordResetEmail(email, code);
+
+    // Dev backup: log to console
+    console.log(`🔑 Password reset code for ${email}: ${code}`);
+
+    res.json({ message: 'Reset code sent to your email' });
+  } catch (error) {
+    console.error('Forgot password error:', error);
+    res.status(500).json({ error: 'Failed to process request' });
+  }
+});
+
+// Reset Password - Verify code and update password
+router.post('/reset-password', async (req, res) => {
+  try {
+    const { email, code, newPassword } = req.body;
+    if (!email || !code || !newPassword) {
+      return res.status(400).json({ error: 'Email, code, and new password are required' });
+    }
+
+    // Verify code and expiry
+    const user = db.prepare('SELECT id, otp, otp_expiry FROM users WHERE email = ?').get(email);
+    
+    if (!user || user.otp !== code) {
+      return res.status(400).json({ error: 'Invalid reset code' });
+    }
+
+    if (new Date(user.otp_expiry) < new Date()) {
+      return res.status(400).json({ error: 'Reset code has expired' });
+    }
+
+    // Hash new password
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    // Update password and clear reset code
+    db.prepare('UPDATE users SET password = ?, otp = NULL, otp_expiry = NULL WHERE id = ?').run(
+      hashedPassword,
+      user.id
+    );
+
+    res.json({ message: 'Password reset successful. You can now login with your new password.' });
+  } catch (error) {
+    console.error('Reset password error:', error);
+    res.status(500).json({ error: 'Failed to reset password' });
   }
 });
 

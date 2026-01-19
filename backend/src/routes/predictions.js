@@ -12,10 +12,14 @@ router.post('/', authMiddleware, async (req, res) => {
     const { stockSymbol, direction, targetPrice, timeframe, confidence, bidAmount } = req.body;
     
     // Validate input
-    if (!stockSymbol || !direction || !timeframe || !confidence || bidAmount === undefined) {
+    if (!stockSymbol || !direction || !timeframe || !confidence || bidAmount === undefined || !targetPrice) {
       return res.status(400).json({ 
-        error: 'Stock symbol, direction, timeframe, confidence, and bid amount are required' 
+        error: 'Stock symbol, direction, timeframe, confidence, bid amount, and target price are required' 
       });
+    }
+
+    if (isNaN(parseFloat(targetPrice)) || parseFloat(targetPrice) <= 0) {
+      return res.status(400).json({ error: 'Target price must be a valid positive number' });
     }
     
     if (bidAmount < 0) {
@@ -26,8 +30,8 @@ router.post('/', authMiddleware, async (req, res) => {
       return res.status(400).json({ error: 'Direction must be BULL, BEAR, or NEUTRAL' });
     }
     
-    if (!['1D', '1W', '1M'].includes(timeframe)) {
-      return res.status(400).json({ error: 'Timeframe must be 1D, 1W, or 1M' });
+    if (!['5Minute', '15Minute', '20Minute'].includes(timeframe)) {
+      return res.status(400).json({ error: 'Timeframe must be 5Minute, 15Minute, or 20Minute' });
     }
     
     if (confidence < 1 || confidence > 100) {
@@ -38,6 +42,19 @@ router.post('/', authMiddleware, async (req, res) => {
     const stock = db.prepare('SELECT * FROM stocks WHERE symbol = ?').get(stockSymbol.toUpperCase());
     if (!stock) {
       return res.status(404).json({ error: 'Stock not found' });
+    }
+    
+    // Validate target price against current price (Future-only predictions)
+    if (direction === 'BULL' && parseFloat(targetPrice) <= stock.current_price) {
+      return res.status(400).json({ 
+        error: `Bullish target ($${targetPrice}) must be higher than current price ($${stock.current_price})` 
+      });
+    }
+
+    if (direction === 'BEAR' && parseFloat(targetPrice) >= stock.current_price) {
+      return res.status(400).json({ 
+        error: `Bearish target ($${targetPrice}) must be lower than current price ($${stock.current_price})` 
+      });
     }
     
     // Get user for balance check
@@ -60,7 +77,10 @@ router.post('/', authMiddleware, async (req, res) => {
     
     // Create prediction and deduct balance in a transaction
     const predictionId = uuidv4();
-    const potentialPayout = bidAmount * 2; // Simple 2x payout for demo
+    
+    // Dynamic multiplier based on confidence: 1.2x to 2.5x
+    const multiplier = 1.2 + (confidence / 100) * 1.3;
+    const potentialPayout = bidAmount * multiplier;
     
     db.transaction(() => {
       // Create prediction
@@ -205,16 +225,18 @@ router.delete('/:id', authMiddleware, (req, res) => {
         `).run(uuidv4(), req.user.id, prediction.bid_amount, 'PREDICTION_REFUND', 'COMPLETED', `Refund for cancelled ${prediction.symbol} prediction`);
       }
       
-      db.prepare('DELETE FROM predictions WHERE id = ?').run(id);
+      // Update status to CANCELLED instead of deleting
+      db.prepare('UPDATE predictions SET status = ?, resolved_at = CURRENT_TIMESTAMP WHERE id = ?').run('CANCELLED', id);
     })();
     
     res.json({ 
+      success: true,
       message: 'Prediction cancelled successfully',
       refundedAmount: prediction.bid_amount
     });
   } catch (error) {
-    console.error('Delete prediction error:', error);
-    res.status(500).json({ error: 'Failed to delete prediction' });
+    console.error('Cancel prediction error:', error);
+    res.status(500).json({ error: 'Failed to cancel prediction' });
   }
 });
 

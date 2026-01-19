@@ -1,9 +1,11 @@
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
-import { stocksAPI, predictionsAPI } from '../../lib/api';
 import useStore from '../../lib/store';
 import styles from '../../styles/StockDetail.module.css';
+import { stocksAPI, predictionsAPI } from '../../lib/api';
+
+
 
 export default function StockDetail() {
   const router = useRouter();
@@ -18,8 +20,8 @@ export default function StockDetail() {
   // Prediction form
   const [predictionForm, setPredictionForm] = useState({
     direction: '',
-    timeframe: '1W',
-    confidence: 70,
+    timeframe: '5Minute',
+    confidence: 50,
     targetPrice: '',
     bidAmount: '10.00'
   });
@@ -36,7 +38,7 @@ export default function StockDetail() {
           stocksAPI.getHistory(symbol, period)
         ]);
         setStock(stockRes.data);
-        setHistory(historyRes.data.history);
+        setHistory(historyRes.data?.history && Array.isArray(historyRes.data.history) ? historyRes.data.history : []);
       } catch (error) {
         console.error('Failed to fetch stock:', error);
       } finally {
@@ -45,6 +47,22 @@ export default function StockDetail() {
     };
     
     fetchStock();
+
+    // Poll for stock price updates every 2 seconds via API
+    const intervalId = setInterval(async () => {
+      try {
+        console.log(`Polling stock ${symbol} at ${new Date().toISOString()}`);
+        const stockRes = await stocksAPI.getBySymbol(symbol);
+        // Only update if data is valid
+        if (stockRes.data) {
+          setStock(prev => ({ ...prev, ...stockRes.data })); 
+        }
+      } catch (error) {
+        console.error('Failed to poll stock:', error);
+      }
+    }, 2000);
+
+    return () => clearInterval(intervalId);
   }, [symbol, period]);
   
   const handlePrediction = async (direction) => {
@@ -57,12 +75,18 @@ export default function StockDetail() {
     setMessage({ type: '', text: '' });
     
     try {
+      if (!predictionForm.targetPrice) {
+        setMessage({ type: 'error', text: 'Please enter a target price for your prediction' });
+        setSubmitting(false);
+        return;
+      }
+
       const response = await predictionsAPI.create({
         stockSymbol: symbol,
         direction,
         timeframe: predictionForm.timeframe,
         confidence: predictionForm.confidence,
-        targetPrice: predictionForm.targetPrice || null,
+        targetPrice: parseFloat(predictionForm.targetPrice),
         bidAmount: parseFloat(predictionForm.bidAmount)
       });
       
@@ -143,7 +167,7 @@ export default function StockDetail() {
             <div className={styles.chartHeader}>
               <h2>Price History</h2>
               <div className={styles.periodButtons}>
-                {['1W', '1M', '3M', '1Y'].map((p) => (
+                {['5m', '15m', '20m', '1W', '1M', '3M', '1Y'].map((p) => (
                   <button
                     key={p}
                     className={`${styles.periodBtn} ${period === p ? styles.active : ''}`}
@@ -207,13 +231,13 @@ export default function StockDetail() {
             <div className={styles.formGroup}>
               <label>Timeframe</label>
               <div className={styles.timeframeButtons}>
-                {['1D', '1W', '1M'].map((tf) => (
+                {['5Minute', '15Minute', '20Minute'].map((tf) => (
                   <button
                     key={tf}
                     className={`${styles.tfBtn} ${predictionForm.timeframe === tf ? styles.active : ''}`}
                     onClick={() => setPredictionForm({ ...predictionForm, timeframe: tf })}
                   >
-                    {tf === '1D' ? '1 Day' : tf === '1W' ? '1 Week' : '1 Month'}
+                    {tf === '5Minute' ? '5 Min' : tf === '15Minute' ? '15 Min' : '20 Min'}
                   </button>
                 ))}
               </div>
@@ -232,13 +256,15 @@ export default function StockDetail() {
             </div>
             
             <div className={styles.formGroup}>
-              <label>Target Price (Optional)</label>
+              <label>Target Price</label>
               <input
                 type="number"
+                step="0.01"
                 className="input"
                 placeholder="e.g. 150.00"
                 value={predictionForm.targetPrice}
                 onChange={(e) => setPredictionForm({ ...predictionForm, targetPrice: e.target.value })}
+                required
               />
             </div>
 
@@ -258,9 +284,11 @@ export default function StockDetail() {
               <div className={styles.payoutCard}>
                 <span className={styles.payoutLabel}>Potential Payout</span>
                 <span className={styles.payoutValue}>
-                  ${(parseFloat(predictionForm.bidAmount || 0) * 2).toFixed(2)}
+                  ${(parseFloat(predictionForm.bidAmount || 0) * (1.2 + (predictionForm.confidence / 100) * 1.3)).toFixed(2)}
                 </span>
-                <span className={styles.payoutSub}>If your prediction wins</span>
+                <span className={styles.payoutSub}>
+                  ({(1.2 + (predictionForm.confidence / 100) * 1.3).toFixed(2)}x return based on {predictionForm.confidence}% confidence)
+                </span>
               </div>
             </div>
             

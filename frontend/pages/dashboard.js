@@ -8,7 +8,7 @@ import styles from '../styles/Dashboard.module.css';
 
 export default function Dashboard() {
   const router = useRouter();
-  const { user, isAuthenticated, isInitialized } = useStore();
+  const { user, isAuthenticated, isInitialized, updateUser } = useStore();
   const [userData, setUserData] = useState(null);
   const [predictions, setPredictions] = useState([]);
   const [stocks, setStocks] = useState([]);
@@ -29,13 +29,18 @@ export default function Dashboard() {
           predictionsAPI.getAll(),
           stocksAPI.getAll()
         ]);
-        setUserData(userRes.data);
-        setPredictions(predictionsRes.data);
-        setStocks(stocksRes.data.slice(0, 4));
+        setUserData(userRes.data || {});
+        // SYNC: Update global store with fresh user data (balance, stats)
+        console.log('Dashboard /me response:', userRes.data);
+        if (userRes.data) {
+          updateUser(userRes.data);
+        }
+        setPredictions(Array.isArray(predictionsRes.data) ? predictionsRes.data : []);
+        setStocks(Array.isArray(stocksRes.data) ? stocksRes.data.slice(0, 4) : []);
       } catch (error) {
         console.error('Failed to fetch data:', error);
         // If API fails due to auth, redirect to login
-        if (error.response?.status === 401) {
+        if (error.response?.status === 401) { 
           router.push('/login');
         }
       } finally {
@@ -44,6 +49,33 @@ export default function Dashboard() {
     };
     
     fetchData();
+
+    // Poll for updates (Stocks, Predictions, Balance) every 2 seconds
+    const intervalId = setInterval(async () => {
+      try {
+        const [stocksRes, predictionsRes, userRes] = await Promise.all([
+          stocksAPI.getAll(),
+          predictionsAPI.getAll(),
+          authAPI.getMe()
+        ]);
+
+        if (stocksRes.data && Array.isArray(stocksRes.data)) {
+          setStocks(stocksRes.data.slice(0, 4));
+        }
+        
+        if (predictionsRes.data && Array.isArray(predictionsRes.data)) {
+          setPredictions(predictionsRes.data);
+        }
+
+        if (userRes.data) {
+          updateUser(userRes.data);
+        }
+      } catch (error) {
+        console.error('Failed to poll updates:', error);
+      }
+    }, 2000);
+
+    return () => clearInterval(intervalId);
   }, [isInitialized, isAuthenticated, router]);
   
   // Show loading only when initializing, redirect handled in useEffect

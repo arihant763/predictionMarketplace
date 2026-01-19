@@ -173,6 +173,77 @@ async function sendPredictionEmail(user, stock, prediction) {
 }
 
 /**
+ * Send Password Reset email
+ */
+async function sendPasswordResetEmail(email, code) {
+  if (!emailTransporter) {
+    console.log('Email transporter not ready, skipping password reset email');
+    return null;
+  }
+  
+  const emailHtml = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <style>
+        body { font-family: 'Arial', sans-serif; background: #0a0a0f; color: #ffffff; padding: 20px; }
+        .container { max-width: 600px; margin: 0 auto; background: #12121a; border-radius: 16px; padding: 30px; border: 1px solid #2a2a34; }
+        .header { text-align: center; margin-bottom: 30px; }
+        .logo { font-size: 24px; font-weight: bold; color: #6366f1; }
+        .title { font-size: 20px; margin-top: 10px; color: #ffffff; }
+        .code-box { background: #1a1a24; border-radius: 12px; padding: 30px; text-align: center; margin: 25px 0; border: 1px dashed #ef4444; }
+        .code { font-size: 42px; font-weight: bold; color: #ef4444; letter-spacing: 15px; margin-left: 15px; }
+        .footer { text-align: center; margin-top: 30px; color: #6b6b7b; font-size: 12px; }
+        .warning { color: #a0a0b0; font-size: 14px; text-align: center; }
+      </style>
+    </head>
+    <body>
+      <div class="container">
+        <div class="header">
+          <div class="logo">📈 PredictMarket</div>
+          <div class="title">Password Reset Request</div>
+        </div>
+        
+        <p style="text-align: center; color: #a0a0b0;">
+          You requested to reset your password. Use the verification code below to proceed. This code will expire in 10 minutes.
+        </p>
+        
+        <div class="code-box">
+          <div class="code">${code}</div>
+        </div>
+        
+        <p class="warning">
+          If you didn't request a password reset, you can safely ignore this email. Your password will remain unchanged.
+        </p>
+        
+        <div class="footer">
+          <p>© 2026 PredictMarket. All predictions are for educational purposes only.</p>
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+  
+  try {
+    const fromName = process.env.SMTP_FROM_NAME || 'PredictMarket';
+    const fromEmail = process.env.SMTP_FROM_EMAIL || 'auth@predictmarket.com';
+
+    const info = await emailTransporter.sendMail({
+      from: `"${fromName}" <${fromEmail}>`,
+      to: email,
+      subject: `${code} is your PredictMarket password reset code`,
+      html: emailHtml,
+    });
+    
+    console.log(`📧 Password reset email sent to ${email}: ${info.messageId}`);
+    return { success: true, messageId: info.messageId };
+  } catch (error) {
+    console.error('Failed to send password reset email:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+/**
  * Send SMS notification for a new prediction
  * Using a mock implementation - in production, use Twilio, AWS SNS, etc.
  */
@@ -253,5 +324,6 @@ async function notifyPredictionCreated(user, stock, prediction) {
 module.exports = {
   sendPredictionEmail,
   sendPredictionSMS,
+  sendPasswordResetEmail,
   notifyPredictionCreated
 };

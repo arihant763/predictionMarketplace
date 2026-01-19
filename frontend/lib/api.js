@@ -26,6 +26,8 @@ export const authAPI = {
   signup: (data) => api.post('/auth/signup', data),
   login: (data) => api.post('/auth/login', data),
   googleLogin: (credential) => api.post('/auth/google', { credential }),
+  forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
+  resetPassword: (data) => api.post('/auth/reset-password', data),
   getMe: () => api.get('/auth/me'),
   updateNotifications: (data) => api.put('/auth/notifications', data),
 };
@@ -42,7 +44,7 @@ export const predictionsAPI = {
   create: (data) => api.post('/predictions', data),
   getAll: (status) => api.get('/predictions', { params: { status } }),
   getById: (id) => api.get(`/predictions/${id}`),
-  delete: (id) => api.delete(`/predictions/${id}`),
+  cancel: (id) => api.delete(`/predictions/${id}`),
 };
 
 // Leaderboard API
@@ -54,11 +56,8 @@ export const leaderboardAPI = {
 // Wallet API
 export const walletAPI = {
   get: () => api.get('/wallet'),
+  depositDemo: () => api.post('/wallet/deposit/demo'),
   withdraw: (data) => api.post('/wallet/withdraw', data),
-  createDeposit: (amount) => api.post('/wallet/deposit', { amount }),
-  createUpiDeposit: (data) => api.post('/wallet/deposit/upi', data),
-  createRazorpayOrder: (amount) => api.post('/wallet/deposit/razorpay', { amount }),
-  verifyRazorpayPayment: (data) => api.post('/wallet/deposit/razorpay/verify', data),
 };
 
 export default api;

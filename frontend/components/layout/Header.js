@@ -50,10 +50,12 @@ export default function Header() {
         <div className={styles.actions}>
           {isAuthenticated ? (
             <div className={styles.userMenu}>
-              <div className={styles.userInfo}>
-                <span className={styles.userName}>{user?.name}</span>
-                <span className={styles.userBalance}>${parseFloat(user?.balance || 0).toFixed(2)}</span>
-              </div>
+              <Link href="/wallet">
+                <a className={styles.userInfo}>
+                  <span className={styles.userName}>{user?.name}</span>
+                  <span className={styles.userBalance}>${parseFloat(user?.balance || 0).toFixed(2)}</span>
+                </a>
+              </Link>
               <button onClick={handleLogout} className={styles.logoutBtn}>
                 Logout
               </button>

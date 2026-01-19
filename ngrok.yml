@@ -1,0 +1,11 @@
+authtoken: YOUR_AUTH_TOKEN_HERE
+tunnels:
+  frontend:
+    proto: http
+    addr: 3000
+    host_header: localhost:3000
+    domain: predictmarket.ngrok-free.app # CHANGE THIS to your claimed ngrok domain
+  backend:
+    proto: http
+    addr: 5000
+    host_header: localhost:5000

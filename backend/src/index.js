@@ -54,6 +54,11 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong!' });
 });
 
-app.listen(PORT, () => {
+const predictionResolutionService = require('./services/predictionResolutionService');
+
+const server = app.listen(PORT, () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);
+  
+  // Start background services
+  predictionResolutionService.startResolutionLoop();
 });

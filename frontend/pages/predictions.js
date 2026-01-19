@@ -4,6 +4,7 @@ import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import { predictionsAPI } from '../lib/api';
 import useStore from '../lib/store';
+import Modal from '../components/Modal';
 import styles from '../styles/Predictions.module.css';
 
 export default function Predictions() {
@@ -12,6 +13,7 @@ export default function Predictions() {
   const [predictions, setPredictions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('all');
+  const [cancelModal, setCancelModal] = useState({ isOpen: false, predictionId: null });
   
   useEffect(() => {
     if (!isInitialized) return;
@@ -36,21 +38,31 @@ export default function Predictions() {
     fetchPredictions();
   }, [isAuthenticated, router, filter]);
   
-  const handleCancel = async (id) => {
-    if (!confirm('Are you sure you want to cancel this prediction?')) return;
+  const handleCancelClick = (id) => {
+    setCancelModal({ isOpen: true, predictionId: id });
+  };
+
+  const confirmCancel = async () => {
+    const id = cancelModal.predictionId;
+    if (!id) return;
     
     try {
-      const response = await predictionsAPI.delete(id);
-      setPredictions(predictions.filter(p => p.id !== id));
+      const response = await predictionsAPI.cancel(id);
+      
+      // Update local state to reflect cancellation
+      setPredictions(predictions.map(p => 
+        p.id === id ? { ...p, status: 'CANCELLED' } : p
+      ));
       
       // Update balance if refunded
       if (response.data.refundedAmount > 0) {
-        const currentUser = useStore.getState().user;
-        updateUser({ balance: currentUser.balance + response.data.refundedAmount });
+        updateUser({ balance: useStore.getState().user.balance + response.data.refundedAmount });
       }
     } catch (error) {
       console.error('Failed to cancel prediction:', error);
       alert('Failed to cancel prediction');
+    } finally {
+      setCancelModal({ isOpen: false, predictionId: null });
     }
   };
   
@@ -79,6 +91,18 @@ export default function Predictions() {
         <title>My Predictions - PredictMarket</title>
       </Head>
       
+      <Modal
+        isOpen={cancelModal.isOpen}
+        onClose={() => setCancelModal({ isOpen: false, predictionId: null })}
+        title="Cancel Prediction"
+        onConfirm={confirmCancel}
+        confirmText="Yes, Cancel Prediction"
+        confirmStyle="danger"
+      >
+        <p>Are you sure you want to cancel this prediction? This action cannot be undone.</p>
+        <p>Your bid amount will be fully refunded to your wallet.</p>
+      </Modal>
+      
       <div className={styles.container}>
         <header className={styles.header}>
           <div>
@@ -89,7 +113,7 @@ export default function Predictions() {
         </header>
         
         <div className={styles.filterBar}>
-          {['all', 'pending', 'won', 'lost'].map((f) => (
+          {['all', 'pending', 'won', 'lost', 'cancelled'].map((f) => (
             <button
               key={f}
               className={`${styles.filterBtn} ${filter === f ? styles.active : ''}`}
@@ -171,7 +195,7 @@ export default function Predictions() {
                   {prediction.status === 'PENDING' && (
                     <button 
                       className={styles.cancelBtn}
-                      onClick={() => handleCancel(prediction.id)}
+                      onClick={() => handleCancelClick(prediction.id)}
                     >
                       Cancel
                     </button>
